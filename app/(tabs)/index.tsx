@@ -1,98 +1,241 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { CameraView, useCameraPermissions } from "expo-camera";
+import { useEffect, useState } from "react";
+import {
+    Alert,
+    Modal,
+    Platform,
+    Pressable,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import { supabase } from "../../lib/supabase";
 
-export default function HomeScreen() {
+const LOCATIONS = ["Delhi", "Gurgaon", "Dehradun"];
+
+export default function IndexScreen() {
+  const [title, setTitle] = useState("");
+  const [author, setAuthor] = useState("");
+  const [isbn, setIsbn] = useState("");
+  const [location, setLocation] = useState("Delhi");
+  const [saving, setSaving] = useState(false);
+
+  const [userId, setUserId] = useState<string | null>(null);
+
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [permission, requestPermission] = useCameraPermissions();
+
+  /* ───────── Auth ───────── */
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      setUserId(data.user?.id ?? null);
+    });
+  }, []);
+
+  /* ───────── ISBN Lookup ───────── */
+  async function fetchBookByISBN(code: string) {
+    try {
+      const res = await fetch(
+        `https://openlibrary.org/isbn/${code}.json`
+      );
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+
+      setTitle(data.title ?? "");
+      if (data.authors?.[0]?.key) {
+        const a = await fetch(
+          `https://openlibrary.org${data.authors[0].key}.json`
+        ).then((r) => r.json());
+        setAuthor(a.name ?? "");
+      }
+    } catch {
+      Alert.alert("Not found", "Could not fetch book details.");
+    }
+  }
+
+  /* ───────── Save ───────── */
+  async function saveBook() {
+    if (!title.trim() || !userId) return;
+
+    setSaving(true);
+
+    const { error } = await supabase.from("books").insert({
+      title: title.trim(),
+      author: author.trim(),
+      isbn: isbn.trim() || null,
+      location,
+      status: "Available",
+      created_by: userId,
+      created_at: new Date().toISOString(),
+    });
+
+    setSaving(false);
+
+    if (error) {
+      Alert.alert("Error", "Could not save book.");
+      return;
+    }
+
+    setTitle("");
+    setAuthor("");
+    setIsbn("");
+    setLocation("Delhi");
+
+    Alert.alert("Saved", "Book added to library.");
+  }
+
+  /* ───────── Scan Handler ───────── */
+  async function startScan() {
+    if (Platform.OS === "web") {
+      Alert.alert("Unavailable", "ISBN scanning is not available on web.");
+      return;
+    }
+
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res.granted) return;
+    }
+
+    setCameraOpen(true);
+  }
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <SafeAreaView style={styles.safe}>
+      <View style={styles.card}>
+        <Text style={styles.title}>📚 Kaushik BookFinder</Text>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+        <Text style={styles.label}>Book name</Text>
+        <TextInput
+          style={styles.input}
+          value={title}
+          onChangeText={setTitle}
+        />
+
+        <Text style={styles.label}>Author</Text>
+        <TextInput
+          style={styles.input}
+          value={author}
+          onChangeText={setAuthor}
+        />
+
+        <Text style={styles.label}>ISBN</Text>
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <TextInput
+            style={[styles.input, { flex: 1 }]}
+            value={isbn}
+            onChangeText={setIsbn}
+          />
+          <Pressable style={styles.scan} onPress={startScan}>
+            <Text style={{ color: "#FFF" }}>Scan</Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.label}>Location</Text>
+        <View style={styles.row}>
+          {LOCATIONS.map((l) => (
+            <Pressable
+              key={l}
+              style={[
+                styles.location,
+                location === l && styles.active,
+              ]}
+              onPress={() => setLocation(l)}
+            >
+              <Text>{l}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <Pressable
+          style={[styles.save, saving && { opacity: 0.6 }]}
+          onPress={saveBook}
+        >
+          <Text style={styles.saveText}>
+            {saving ? "Saving…" : "Add Book"}
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* ───────── Camera Modal ───────── */}
+      <Modal visible={cameraOpen}>
+        <CameraView
+          style={{ flex: 1 }}
+          barcodeScannerSettings={{ barcodeTypes: ["ean13"] }}
+          onBarcodeScanned={({ data }) => {
+            setCameraOpen(false);
+            setIsbn(data);
+            fetchBookByISBN(data);
+          }}
+        />
+        <Pressable
+          style={styles.close}
+          onPress={() => setCameraOpen(false)}
+        >
+          <Text style={{ color: "#FFF" }}>Close</Text>
+        </Pressable>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
+/* ───────── Styles ───────── */
+
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  safe: { flex: 1, backgroundColor: "#F3EEE8", padding: 20 },
+  card: {
+    backgroundColor: "#FFF",
+    borderRadius: 24,
+    padding: 22,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  title: {
+    fontSize: 24,
+    fontWeight: "700",
+    textAlign: "center",
+    marginBottom: 16,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  label: { fontWeight: "600", marginTop: 12 },
+  input: {
+    borderWidth: 1,
+    borderColor: "#E0D6CC",
+    borderRadius: 14,
+    padding: 12,
+  },
+  scan: {
+    backgroundColor: "#8C3A2B",
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    justifyContent: "center",
+  },
+  row: { flexDirection: "row", gap: 10, marginTop: 6 },
+  location: {
+    padding: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#E0D6CC",
+  },
+  active: {
+    backgroundColor: "rgba(140,58,43,0.15)",
+  },
+  save: {
+    backgroundColor: "#8C3A2B",
+    borderRadius: 20,
+    paddingVertical: 14,
+    marginTop: 24,
+  },
+  saveText: {
+    color: "#FFF",
+    textAlign: "center",
+    fontWeight: "600",
+  },
+  close: {
+    position: "absolute",
+    bottom: 40,
+    alignSelf: "center",
+    backgroundColor: "#000",
+    padding: 12,
+    borderRadius: 12,
   },
 });

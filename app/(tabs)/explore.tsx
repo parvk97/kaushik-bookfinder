@@ -1,112 +1,233 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import {
+  FlatList,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { supabase } from "../../lib/supabase";
 
-import { Collapsible } from '@/components/ui/collapsible';
-import { ExternalLink } from '@/components/external-link';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Fonts } from '@/constants/theme';
+type Book = {
+  id: string;
+  title: string;
+  author: string;
+  isbn?: string | null;
+  location: string;
+  status: "Available" | "CheckedOut" | "Lent";
+  created_by: string;
+  created_at: string;
 
-export default function TabTwoScreen() {
+  checked_out_by?: string;
+  checked_out_from?: string;
+  checked_out_to?: string;
+  checked_out_at?: string;
+
+  lent_by?: string;
+  lent_to?: string;
+  lent_location?: string;
+  lent_at?: string;
+};
+
+type Metadata = {
+  cover?: string;
+  summary?: string;
+};
+
+export default function ExploreScreen() {
+  const [books, setBooks] = useState<Book[]>([]);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [metadata, setMetadata] = useState<Record<string, Metadata>>({});
+
+  /* ───────── Fetch books ───────── */
+  async function fetchBooks() {
+    const { data } = await supabase
+      .from("books")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (data) setBooks(data as Book[]);
+  }
+
+  useFocusEffect(useCallback(fetchBooks, []));
+
+  /* ───────── Fetch metadata ───────── */
+  async function fetchMetadata(book: Book) {
+    if (!book.isbn || metadata[book.id]) return;
+
+    try {
+      const json = await fetch(
+        `https://openlibrary.org/isbn/${book.isbn}.json`
+      ).then((r) => r.json());
+
+      setMetadata((m) => ({
+        ...m,
+        [book.id]: {
+          cover: `https://covers.openlibrary.org/b/isbn/${book.isbn}-M.jpg`,
+          summary:
+            typeof json.description === "string"
+              ? json.description
+              : json.description?.value,
+        },
+      }));
+    } catch {}
+  }
+
+  /* ───────── Family insights ───────── */
+  const insights = useMemo(() => {
+    const lentCounts: Record<string, number> = {};
+    const holderCounts: Record<string, number> = {};
+    let awayCount = 0;
+
+    books.forEach((b) => {
+      if (b.lent_at) {
+        lentCounts[b.title] = (lentCounts[b.title] || 0) + 1;
+      }
+
+      if (b.checked_out_by) {
+        holderCounts[b.checked_out_by] =
+          (holderCounts[b.checked_out_by] || 0) + 1;
+      }
+
+      if (b.status !== "Available") awayCount++;
+    });
+
+    const mostLent = Object.entries(lentCounts).sort((a, b) => b[1] - a[1])[0];
+    const topHolder = Object.entries(holderCounts).sort((a, b) => b[1] - a[1])[0];
+
+    return {
+      mostLent,
+      topHolder,
+      awayCount,
+    };
+  }, [books]);
+
+  /* ───────── Render ───────── */
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#D0D0D0', dark: '#353636' }}
-      headerImage={
-        <IconSymbol
-          size={310}
-          color="#808080"
-          name="chevron.left.forwardslash.chevron.right"
-          style={styles.headerImage}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText
-          type="title"
-          style={{
-            fontFamily: Fonts.rounded,
-          }}>
-          Explore
-        </ThemedText>
-      </ThemedView>
-      <ThemedText>This app includes example code to help you get started.</ThemedText>
-      <Collapsible title="File-based routing">
-        <ThemedText>
-          This app has two screens:{' '}
-          <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> and{' '}
-          <ThemedText type="defaultSemiBold">app/(tabs)/explore.tsx</ThemedText>
-        </ThemedText>
-        <ThemedText>
-          The layout file in <ThemedText type="defaultSemiBold">app/(tabs)/_layout.tsx</ThemedText>{' '}
-          sets up the tab navigator.
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/router/introduction">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Android, iOS, and web support">
-        <ThemedText>
-          You can open this project on Android, iOS, and the web. To open the web version, press{' '}
-          <ThemedText type="defaultSemiBold">w</ThemedText> in the terminal running this project.
-        </ThemedText>
-      </Collapsible>
-      <Collapsible title="Images">
-        <ThemedText>
-          For static images, you can use the <ThemedText type="defaultSemiBold">@2x</ThemedText> and{' '}
-          <ThemedText type="defaultSemiBold">@3x</ThemedText> suffixes to provide files for
-          different screen densities
-        </ThemedText>
-        <Image
-          source={require('@/assets/images/react-logo.png')}
-          style={{ width: 100, height: 100, alignSelf: 'center' }}
-        />
-        <ExternalLink href="https://reactnative.dev/docs/images">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Light and dark mode components">
-        <ThemedText>
-          This template has light and dark mode support. The{' '}
-          <ThemedText type="defaultSemiBold">useColorScheme()</ThemedText> hook lets you inspect
-          what the user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Animations">
-        <ThemedText>
-          This template includes an example of an animated component. The{' '}
-          <ThemedText type="defaultSemiBold">components/HelloWave.tsx</ThemedText> component uses
-          the powerful{' '}
-          <ThemedText type="defaultSemiBold" style={{ fontFamily: Fonts.mono }}>
-            react-native-reanimated
-          </ThemedText>{' '}
-          library to create a waving hand animation.
-        </ThemedText>
-        {Platform.select({
-          ios: (
-            <ThemedText>
-              The <ThemedText type="defaultSemiBold">components/ParallaxScrollView.tsx</ThemedText>{' '}
-              component provides a parallax effect for the header image.
-            </ThemedText>
-          ),
-        })}
-      </Collapsible>
-    </ParallaxScrollView>
+    <SafeAreaView style={styles.safe}>
+      {/* ───── Family Intelligence Header ───── */}
+      <View style={styles.insights}>
+        {insights.mostLent && (
+          <Text style={styles.insight}>
+            📖 Most lent: <Text style={styles.bold}>{insights.mostLent[0]}</Text>
+          </Text>
+        )}
+        {insights.topHolder && (
+          <Text style={styles.insight}>
+            🙋 Holding most books:{" "}
+            <Text style={styles.bold}>{insights.topHolder[0]}</Text>
+          </Text>
+        )}
+        <Text style={styles.insight}>
+          🚪 Books currently away:{" "}
+          <Text style={styles.bold}>{insights.awayCount}</Text>
+        </Text>
+      </View>
+
+      {/* ───── Book List ───── */}
+      <FlatList
+        data={books}
+        keyExtractor={(b) => b.id}
+        contentContainerStyle={{ padding: 16 }}
+        renderItem={({ item }) => {
+          const expanded = expandedId === item.id;
+          const meta = metadata[item.id];
+
+          if (expanded) fetchMetadata(item);
+
+          return (
+            <Pressable
+              style={styles.card}
+              onPress={() =>
+                setExpandedId(expanded ? null : item.id)
+              }
+            >
+              <View style={{ flexDirection: "row", gap: 12 }}>
+                {meta?.cover && (
+                  <Image
+                    source={{ uri: meta.cover }}
+                    style={styles.cover}
+                  />
+                )}
+
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.title}>{item.title}</Text>
+                  <Text style={styles.author}>{item.author}</Text>
+
+                  <View style={styles.pills}>
+                    <View style={styles.pill}>
+                      <Text>{item.location}</Text>
+                    </View>
+                    <View style={styles.pill}>
+                      <Text>{item.status}</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              {expanded && meta?.summary && (
+                <Text style={styles.summary}>
+                  {meta.summary.length > 420
+                    ? meta.summary.slice(0, 420) + "…"
+                    : meta.summary}
+                </Text>
+              )}
+            </Pressable>
+          );
+        }}
+      />
+    </SafeAreaView>
   );
 }
 
+/* ───────── Styles ───────── */
+
 const styles = StyleSheet.create({
-  headerImage: {
-    color: '#808080',
-    bottom: -90,
-    left: -35,
-    position: 'absolute',
+  safe: { flex: 1, backgroundColor: "#F3EEE8" },
+
+  insights: {
+    backgroundColor: "#FFF",
+    padding: 14,
+    margin: 16,
+    borderRadius: 18,
   },
-  titleContainer: {
-    flexDirection: 'row',
-    gap: 8,
+  insight: {
+    fontSize: 14,
+    marginBottom: 4,
+  },
+  bold: { fontWeight: "600" },
+
+  card: {
+    backgroundColor: "#FFF",
+    borderRadius: 22,
+    padding: 16,
+    marginBottom: 14,
+  },
+  title: { fontSize: 16, fontWeight: "600" },
+  author: { color: "#666", marginBottom: 4 },
+
+  pills: { flexDirection: "row", gap: 6 },
+  pill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: "rgba(0,0,0,0.08)",
+  },
+
+  cover: {
+    width: 70,
+    height: 100,
+    borderRadius: 8,
+    backgroundColor: "#EEE",
+  },
+
+  summary: {
+    marginTop: 12,
+    fontStyle: "italic",
+    color: "#444",
+    lineHeight: 20,
   },
 });

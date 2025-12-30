@@ -1,42 +1,23 @@
-import { Stack, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import { supabase } from "../lib/supabase";
+// lib/auth.ts
+import { supabase } from "./supabase";
 
-export default function RootLayout() {
-  const router = useRouter();
-  const [ready, setReady] = useState(false);
+/**
+ * Ensures there is a logged-in user.
+ * Creates an anonymous user if none exists.
+ * Safe for web + mobile + static export.
+ */
+export async function ensureUser() {
+  const { data: existing } = await supabase.auth.getUser();
 
-  useEffect(() => {
-    const init = async () => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+  if (existing.user) {
+    return existing.user;
+  }
 
-      if (!session) {
-        router.replace("/login");
-      } else {
-        router.replace("/(tabs)");
-      }
+  const { data, error } = await supabase.auth.signInAnonymously();
 
-      setReady(true);
-    };
+  if (error) {
+    throw error;
+  }
 
-    init();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session) {
-        router.replace("/(tabs)");
-      } else {
-        router.replace("/login");
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
-
-  if (!ready) return null;
-
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return data.user;
 }
